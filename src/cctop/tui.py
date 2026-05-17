@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import platform
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -53,6 +55,87 @@ FILTER_CYCLE: tuple[Status | None, ...] = (
     Status.RUNNING,
     Status.UNKNOWN,
 )
+
+
+def _plain_text_details(calc: Calculation, root: Path | None) -> str:
+    lines: list[str] = [display_path(calc, root), ""]
+
+    def row(label: str, value: str) -> None:
+        lines.append(f"{label:<18}{value}")
+
+    row("Status:", calc.status.value)
+    row("Program:", calc.program or "--")
+    row("Version:", calc.version or "--")
+    row("Job type:", calc.job_type.value)
+    row("Method:", calc.method or "--")
+    row("Basis:", calc.basis or "--")
+    charge_mult = (
+        f"{calc.charge} / {calc.multiplicity}"
+        if calc.charge is not None and calc.multiplicity is not None
+        else "--"
+    )
+    row("Charge / Mult:", charge_mult)
+    row("Final energy:", f"{calc.final_energy:.8f} Eh" if calc.final_energy is not None else "--")
+    row("Gibbs energy:", f"{calc.gibbs_energy:.8f} Eh" if calc.gibbs_energy is not None else "--")
+    imag = str(calc.imaginary_frequency_count) if calc.imaginary_frequency_count is not None else "--"
+    row("Imag. freqs:", imag)
+    if calc.lowest_frequency is not None:
+        row("Lowest freq:", f"{calc.lowest_frequency:.2f} cm⁻¹")
+    row("Runtime:", fmt_runtime(calc.runtime_seconds))
+    row("Warnings:", str(calc.warning_count))
+
+    if calc.casscf_states or calc.casscf_final_energy is not None:
+        lines += ["", "--- CASSCF ---"]
+        if calc.casscf_final_energy is not None:
+            lines.append(f"Final/averaged energy: {calc.casscf_final_energy:.8f} Eh")
+        for state in calc.casscf_states:
+            lines.append(_state_label(state))
+
+    if calc.nevpt2_results:
+        lines += ["", "--- NEVPT2 ---"]
+        for r in calc.nevpt2_results:
+            label = f"Root {r.root}" + (f", mult {r.multiplicity}" if r.multiplicity is not None else "")
+            lines.append(label)
+            lines.append(f"  Reference E0  : {r.reference_energy:.8f} Eh")
+            lines.append(f"  Correction dE : {r.correction:.8f} Eh")
+            lines.append(f"  Total         : {r.total_energy:.8f} Eh")
+
+    if calc.sa_casscf_transitions:
+        t = calc.sa_casscf_transitions
+        lines += ["", "--- SA-CASSCF transitions ---"]
+        lines.append(f"Lowest root: root {t.lowest_root}, mult {t.lowest_multiplicity}, E = {t.lowest_energy_eh:.6f} Eh")
+        for tr in t.transitions:
+            lines.append(f"  State {tr.state_index}  root {tr.root}  mult {tr.multiplicity}  ΔE = {tr.de_eh:.6f} Eh  {tr.de_cm:,.1f} cm⁻¹")
+
+    if calc.bs_coupling:
+        bs = calc.bs_coupling
+        lines += ["", "--- Broken-symmetry coupling ---"]
+        if bs.j1_noodleman is not None:
+            lines.append(f"J(1) Noodleman : {bs.j1_noodleman:+,.2f} cm⁻¹")
+        if bs.j2_bencini is not None:
+            lines.append(f"J(2) Bencini   : {bs.j2_bencini:+,.2f} cm⁻¹")
+        if bs.j3_yamaguchi is not None:
+            lines.append(f"J(3) Yamaguchi : {bs.j3_yamaguchi:+,.2f} cm⁻¹")
+        if bs.energy_high_spin is not None:
+            lines.append(f"E (high-spin)  : {bs.energy_high_spin:.6f} Eh")
+        if bs.energy_broken_sym is not None:
+            lines.append(f"E (broken-sym) : {bs.energy_broken_sym:.6f} Eh")
+
+    return "\n".join(lines)
+
+
+def _copy_to_clipboard(text: str) -> bool:
+    try:
+        if platform.system() == "Darwin":
+            subprocess.run(["pbcopy"], input=text.encode(), check=True)
+        else:
+            try:
+                subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode(), check=True)
+            except FileNotFoundError:
+                subprocess.run(["xsel", "--clipboard", "--input"], input=text.encode(), check=True)
+        return True
+    except Exception:
+        return False
 
 
 def run_tui(calculations: list[Calculation], root: Path | None = None) -> None:
@@ -469,6 +552,8 @@ class CctopApp(App):
         Binding("s", "cycle_sort", "Sort"),
         Binding("f", "cycle_filter", "Filter"),
         Binding("r", "refresh_view", "Refresh"),
+        Binding("y", "copy_details", "Copy all"),
+        Binding("e", "copy_energy", "Copy energy"),
     ]
 
     sort_key: reactive[str] = reactive("file")
@@ -480,6 +565,7 @@ class CctopApp(App):
         self._all = calculations
         self._root = root
         self._rows: list[Row] = []
+        self._current_calc: Calculation | None = None
         max_runtime = max(
             (c.runtime_seconds for c in calculations if c.runtime_seconds is not None),
             default=0,
@@ -564,6 +650,7 @@ class CctopApp(App):
             self._update_details(None)
 
     def _update_details(self, calc: Calculation | None) -> None:
+        self._current_calc = calc
         details = self.query_one("#details", Static)
         if calc is None:
             details.update(Text("No calculations match the current filter.", style="dim"))
@@ -652,3 +739,23 @@ class CctopApp(App):
         self.query_one("#summary", Static).update(_summary_renderable(self._all))
         self._populate()
         self._refresh_status_bar()
+
+    def action_copy_energy(self) -> None:
+        calc = self._current_calc
+        if calc is None or calc.final_energy is None:
+            self.notify("No energy available", severity="warning", timeout=2)
+            return
+        value = f"{calc.final_energy:.8f}"
+        if _copy_to_clipboard(value):
+            self.notify(f"Copied: {value} Eh", timeout=2)
+        else:
+            self.notify("Clipboard unavailable", severity="warning", timeout=2)
+
+    def action_copy_details(self) -> None:
+        calc = self._current_calc
+        if calc is None:
+            return
+        if _copy_to_clipboard(_plain_text_details(calc, self._root)):
+            self.notify("Details copied to clipboard", timeout=2)
+        else:
+            self.notify("Clipboard unavailable", severity="warning", timeout=2)
