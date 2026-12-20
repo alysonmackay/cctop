@@ -2,7 +2,7 @@
 
 `cctop` is a minimal terminal dashboard for computational chemistry output folders.
 
-![cctop TUI showing an SA-CASSCF/NEVPT2 job](assets/cctop.svg)
+![cctop job list](assets/cctop.svg)
 
 - ORCA output parsing, including multi-reference and broken-symmetry results.
 - Directory scan (recursive; SLURM `slurm-*.out` logs are skipped).
@@ -33,7 +33,7 @@ Detail panels, shown in the TUI and plain-text report (not exported):
 
 Energies and weights are printed at ORCA's own precision rather than re-rounded.
 
-![cctop TUI showing a broken-symmetry DFT job](assets/cctop-bs.svg)
+![cctop detail panels for an SA-CASSCF/NEVPT2 job](assets/cctop-details.svg)
 
 ## Usage
 
