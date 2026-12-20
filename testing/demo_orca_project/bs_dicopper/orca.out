@@ -1,0 +1,52 @@
+                                 *****************
+                                 * O   R   C   A *
+                                 *****************
+
+Program Version 6.0.0
+
+INPUT FILE
+! UKS TPSSh def2-TZVP TightSCF
+%maxcore 3000
+%pal nprocs 16 end
+%scf
+  BrokSym 1,1
+end
+* xyz 2 3
+Cu   0.000000   0.000000   0.000000
+Cu   2.950000   0.000000   0.000000
+O    1.475000   1.200000   0.000000
+O    1.475000  -1.200000   0.000000
+*
+
+------------------------------------------------------------------------------
+                      UHF CORRESPONDING ORBITALS
+------------------------------------------------------------------------------
+  Orbital    Overlap
+   196:   1.00000
+   197:   0.99997
+   198:   0.99964
+   199:   0.31842
+(*) Magnetic pairs have overlap well below 1
+
+------------------------------------------
+BROKEN SYMMETRY MAGNETIC COUPLING ANALYSIS
+------------------------------------------
+
+S(High-Spin)      =   1.0
+<S**2>(High-Spin) =   2.0041
+<S**2>(BrokenSym) =   0.9512
+E(High-Spin)      = -3584.419823 Eh
+E(BrokenSym)      = -3584.421507 Eh
+E(High-Spin)-E(BrokenSym)= 0.0458 eV   369.598 cm**-1 (ANTIFERROMAGNETIC coupling)
+
+          ---------------------------------------------------------
+          | Spin-Hamiltonian Analysis based on H(HDvV)= -2J*SA*SB |
+    -------                                                       -----------
+    | J(1) =    -369.60 cm**-1    (from -(E[HS]-E[BS])/Smax**2)             |
+    | J(2) =    -184.80 cm**-1    (from -(E[HS]-E[BS])/(Smax*(Smax+1))      |
+    | J(3) =    -351.03 cm**-1    (from -(E[HS]-E[BS])/(<S**2>HS-<S**2>BS)) |
+    -------------------------------------------------------------------------
+
+FINAL SINGLE POINT ENERGY     -3584.421507000000
+TOTAL RUN TIME: 0 days 0 hours 47 minutes 12 seconds
+****ORCA TERMINATED NORMALLY****
