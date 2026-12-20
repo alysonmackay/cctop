@@ -75,19 +75,19 @@ def _plain_text_details(calc: Calculation, root: Path | None) -> str:
         else "--"
     )
     row("Charge / Mult:", charge_mult)
-    row("Final energy:", f"{calc.final_energy:.8f} Eh" if calc.final_energy is not None else "--")
-    row("Gibbs energy:", f"{calc.gibbs_energy:.8f} Eh" if calc.gibbs_energy is not None else "--")
+    row("Final energy:", f"{calc.final_energy} Eh" if calc.final_energy is not None else "--")
+    row("Gibbs energy:", f"{calc.gibbs_energy} Eh" if calc.gibbs_energy is not None else "--")
     imag = str(calc.imaginary_frequency_count) if calc.imaginary_frequency_count is not None else "--"
     row("Imag. freqs:", imag)
     if calc.lowest_frequency is not None:
-        row("Lowest freq:", f"{calc.lowest_frequency:.2f} cm⁻¹")
+        row("Lowest freq:", f"{calc.lowest_frequency} cm⁻¹")
     row("Runtime:", fmt_runtime(calc.runtime_seconds))
     row("Warnings:", str(calc.warning_count))
 
     if calc.casscf_states or calc.casscf_final_energy is not None:
         lines += ["", "--- CASSCF ---"]
         if calc.casscf_final_energy is not None:
-            lines.append(f"Final/averaged energy: {calc.casscf_final_energy:.8f} Eh")
+            lines.append(f"Final/averaged energy: {calc.casscf_final_energy} Eh")
         for state in calc.casscf_states:
             lines.append(_state_label(state))
 
@@ -96,30 +96,39 @@ def _plain_text_details(calc: Calculation, root: Path | None) -> str:
         for r in calc.nevpt2_results:
             label = f"Root {r.root}" + (f", mult {r.multiplicity}" if r.multiplicity is not None else "")
             lines.append(label)
-            lines.append(f"  Reference E0  : {r.reference_energy:.8f} Eh")
-            lines.append(f"  Correction dE : {r.correction:.8f} Eh")
-            lines.append(f"  Total         : {r.total_energy:.8f} Eh")
+            lines.append(f"  Reference E0  : {r.reference_energy} Eh")
+            lines.append(f"  Correction dE : {r.correction} Eh")
+            lines.append(f"  Total         : {r.total_energy} Eh")
 
     if calc.sa_casscf_transitions:
         t = calc.sa_casscf_transitions
         lines += ["", "--- SA-CASSCF transitions ---"]
-        lines.append(f"Lowest root: root {t.lowest_root}, mult {t.lowest_multiplicity}, E = {t.lowest_energy_eh:.6f} Eh")
+        lines.append(f"Lowest root: root {t.lowest_root}, mult {t.lowest_multiplicity}, E = {t.lowest_energy_eh} Eh")
         for tr in t.transitions:
-            lines.append(f"  State {tr.state_index}  root {tr.root}  mult {tr.multiplicity}  ΔE = {tr.de_eh:.6f} Eh  {tr.de_cm:,.1f} cm⁻¹")
+            lines.append(f"  State {tr.state_index}  root {tr.root}  mult {tr.multiplicity}  ΔE = {tr.de_eh} Eh  {tr.de_cm} cm⁻¹")
+
+    if calc.nevpt2_transitions:
+        t = calc.nevpt2_transitions
+        lines += ["", "--- NEVPT2 transitions ---"]
+        lines.append(f"Lowest root: root {t.lowest_root}, mult {t.lowest_multiplicity}, E = {t.lowest_energy_eh} Eh")
+        for tr in t.transitions:
+            lines.append(f"  State {tr.state_index}  root {tr.root}  mult {tr.multiplicity}  ΔE = {tr.de_eh} Eh  {tr.de_ev} eV  {tr.de_cm} cm⁻¹")
 
     if calc.bs_coupling:
         bs = calc.bs_coupling
         lines += ["", "--- Broken-symmetry coupling ---"]
-        if bs.j1_noodleman is not None:
-            lines.append(f"J(1) Noodleman : {bs.j1_noodleman:+,.2f} cm⁻¹")
-        if bs.j2_bencini is not None:
-            lines.append(f"J(2) Bencini   : {bs.j2_bencini:+,.2f} cm⁻¹")
         if bs.j3_yamaguchi is not None:
-            lines.append(f"J(3) Yamaguchi : {bs.j3_yamaguchi:+,.2f} cm⁻¹")
+            lines.append(f"J(3) Yamaguchi : {bs.j3_yamaguchi:+} cm⁻¹")
+        if bs.j2_bencini is not None:
+            lines.append(f"J(2) Bencini   : {bs.j2_bencini:+} cm⁻¹")
+        if bs.j1_noodleman is not None:
+            lines.append(f"J(1) Noodleman : {bs.j1_noodleman:+} cm⁻¹")
         if bs.energy_high_spin is not None:
-            lines.append(f"E (high-spin)  : {bs.energy_high_spin:.6f} Eh")
+            lines.append(f"E (high-spin)  : {bs.energy_high_spin} Eh")
         if bs.energy_broken_sym is not None:
-            lines.append(f"E (broken-sym) : {bs.energy_broken_sym:.6f} Eh")
+            lines.append(f"E (broken-sym) : {bs.energy_broken_sym} Eh")
+        for idx, ov in _magnetic_overlaps(bs.orbital_overlaps):
+            lines.append(f"Corr. overlap  : {ov:.5f} (orbital {idx})")
 
     return "\n".join(lines)
 
@@ -167,7 +176,7 @@ def runtime_spark(seconds: int | None, ceiling: int) -> Text:
 def fmt_energy(value: float | None) -> Text:
     if value is None:
         return Text("--", style="dim")
-    return Text(f"{value:.6f}", style="bright_white")
+    return Text(str(value), style="bright_white")
 
 
 def fmt_runtime(value: int | None) -> str:
@@ -259,6 +268,14 @@ def details_renderable(calc: Calculation, root: Path | None) -> Group:
         parts.append(_active_occ_panel(calc.active_occupations))
     if calc.sa_casscf_transitions:
         parts.append(_sa_transitions_panel(calc.sa_casscf_transitions))
+    if calc.nevpt2_transitions:
+        parts.append(
+            _sa_transitions_panel(
+                calc.nevpt2_transitions,
+                title="NEVPT2 transition energies",
+                border_style="magenta",
+            )
+        )
     if calc.bs_coupling:
         parts.append(_bs_coupling_panel(calc.bs_coupling))
 
@@ -278,14 +295,14 @@ def _mcscf_panel(
         body.add_row(Text(subtitle, style="dim italic"))
         body.add_row(Rule(style="dim"))
     if final_energy is not None:
-        body.add_row(Text(f"Final/averaged energy: {final_energy:.8f} Eh", style="bright_white"))
+        body.add_row(Text(f"Final/averaged energy: {final_energy} Eh", style="bright_white"))
         body.add_row(Rule(style="dim"))
     for i, state in enumerate(states):
         if i > 0:
             body.add_row(Rule(style="dim"))
         body.add_row(Text(_state_label(state), style="bold magenta"))
         for w in state.weights:
-            body.add_row(Text(f"  {w.weight:7.4f}  {w.occupation}", style="dim"))
+            body.add_row(Text(f"  {w.weight}  {w.occupation}", style="dim"))
     return Panel(body, title=title, border_style="magenta", padding=(0, 1))
 
 
@@ -306,22 +323,22 @@ def _localized_panel(loc: LocalizedOrbitals) -> Panel:
     header_bits.append(f"{loc.delocalized_count} delocalized", style="yellow")
     body.add_row(header_bits)
 
-    sections: list[tuple[str, list]] = [
-        ("Strongly localized", loc.strongly_local),
-        ("Bond-like", loc.bonds),
-        ("Delocalized", loc.delocalized),
+    sections: list[tuple[str, list, str]] = [
+        ("Strongly localized", loc.strongly_local, "green"),
+        ("Bond-like", loc.bonds, "cyan"),
+        ("Delocalized", loc.delocalized, "yellow"),
     ]
     first = True
-    for label, items in sections:
+    for label, items, color in sections:
         if not items:
             continue
         if not first:
             body.add_row(Text(""))
         first = False
-        body.add_row(Text(label, style="bold cyan"))
+        body.add_row(Text(label, style=f"bold {color}"))
         for orb in items:
             line = Text()
-            line.append(f"  MO {orb.mo}: ", style="bold")
+            line.append(f"  MO {orb.mo}: ", style=f"bold {color}")
             line.append(orb.composition, style="white")
             body.add_row(line)
 
@@ -336,11 +353,10 @@ def _active_occ_panel(occs: list[ActiveOccupation]) -> Panel:
     body.add_row(Text("MO", style="bold dim"), Text("Occupation", style="bold dim"), Text("Bar", style="bold dim"))
     for o in occs:
         bar = _occ_bar(o.occupation)
-        body.add_row(str(o.mo), Text(f"{o.occupation:.4f}", style="bright_white"), bar)
+        body.add_row(str(o.mo), Text(str(o.occupation), style="bright_white"), bar)
     return Panel(
         body,
         title="Active-space natural occupations",
-        subtitle="(2 = doubly occupied · 0 = empty)",
         border_style="green",
         padding=(0, 1),
     )
@@ -360,11 +376,15 @@ def _occ_bar(value: float) -> Text:
     return Text(bar, style=style)
 
 
-def _sa_transitions_panel(t: SaCasscfTransitions) -> Panel:
+def _sa_transitions_panel(
+    t: SaCasscfTransitions,
+    title: str = "SA-CASSCF transition energies",
+    border_style: str = "green",
+) -> Panel:
     header = Text()
     header.append("Lowest root: ", style="dim")
     header.append(f"root {t.lowest_root}, mult {t.lowest_multiplicity}", style="bold cyan")
-    header.append(f"   E = {t.lowest_energy_eh:.6f} Eh", style="bright_white")
+    header.append(f"   E = {t.lowest_energy_eh} Eh", style="bright_white")
 
     table = Table.grid(padding=(0, 2), expand=True)
     table.add_column(style="dim", no_wrap=True)
@@ -384,8 +404,8 @@ def _sa_transitions_panel(t: SaCasscfTransitions) -> Panel:
             str(tr.state_index),
             str(tr.root),
             str(tr.multiplicity),
-            Text(f"{tr.de_eh:.6f}", style="bright_white"),
-            Text(f"{tr.de_cm:,.1f}", style="bold green"),
+            Text(str(tr.de_eh), style="bright_white"),
+            Text(str(tr.de_cm), style="bold green"),
         )
 
     body = Table.grid(padding=(0, 1))
@@ -393,20 +413,39 @@ def _sa_transitions_panel(t: SaCasscfTransitions) -> Panel:
     body.add_row(header)
     body.add_row(Rule(style="dim"))
     body.add_row(table)
-    return Panel(body, title="SA-CASSCF transition energies", border_style="green", padding=(0, 1))
+    return Panel(body, title=title, border_style=border_style, padding=(0, 1))
+
+
+def _magnetic_overlaps(
+    overlaps: list[tuple[int, float]], threshold: float = 0.99, max_show: int = 5
+) -> list[tuple[int, float]]:
+    """Trailing corresponding-orbital overlaps worth showing.
+
+    Always includes the last (smallest) overlap; extends backwards over any
+    contiguous run below ``threshold`` (the magnetic orbitals), capped at
+    ``max_show``.
+    """
+    if not overlaps:
+        return []
+    shown = [overlaps[-1]]
+    for pair in reversed(overlaps[:-1]):
+        if pair[1] >= threshold or len(shown) >= max_show:
+            break
+        shown.append(pair)
+    return list(reversed(shown))
 
 
 def _bs_coupling_panel(bs: BrokenSymmetryCoupling) -> Panel:
     body = Table.grid(padding=(0, 1))
     body.add_column()
 
-    # Headline: J(1) Noodleman + coupling type.
+    # Headline: J(3) Yamaguchi + coupling type.
     headline = Text()
-    if bs.j1_noodleman is not None:
-        headline.append("J(1) Noodleman: ", style="dim")
-        headline.append(f"{bs.j1_noodleman:+,.2f} cm⁻¹", style="bold green")
+    if bs.j3_yamaguchi is not None:
+        headline.append("J(3) Yamaguchi: ", style="dim")
+        headline.append(f"{bs.j3_yamaguchi:+} cm⁻¹", style="bold green")
     if bs.coupling_type:
-        if bs.j1_noodleman is not None:
+        if bs.j3_yamaguchi is not None:
             headline.append("   ")
         colour = "red" if bs.coupling_type == "antiferromagnetic" else "blue"
         headline.append(bs.coupling_type.upper(), style=f"bold {colour}")
@@ -424,16 +463,22 @@ def _bs_coupling_panel(bs: BrokenSymmetryCoupling) -> Panel:
             return
         summary.add_row(label, Text(format(value, fmt), style=style))
 
-    _row("S (high-spin)", bs.s_high_spin, ".1f")
-    _row("⟨S²⟩ high-spin", bs.s2_high_spin, ".4f")
-    _row("⟨S²⟩ broken-sym", bs.s2_broken_sym, ".4f")
-    _row("E (high-spin)", bs.energy_high_spin, ".6f")
-    _row("E (broken-sym)", bs.energy_broken_sym, ".6f")
+    _row("S (high-spin)", bs.s_high_spin, "")
+    _row("⟨S²⟩ high-spin", bs.s2_high_spin, "")
+    _row("⟨S²⟩ broken-sym", bs.s2_broken_sym, "")
+    _row("E (high-spin)", bs.energy_high_spin, "")
+    _row("E (broken-sym)", bs.energy_broken_sym, "")
     if bs.delta_e_ev is not None and bs.delta_e_cm is not None:
         summary.add_row(
             "E(HS) − E(BS)",
-            Text(f"{bs.delta_e_ev:+.4f} eV  ·  {bs.delta_e_cm:+,.2f} cm⁻¹", style="bright_white"),
+            Text(f"{bs.delta_e_ev:+} eV  ·  {bs.delta_e_cm:+} cm⁻¹", style="bright_white"),
         )
+    shown = _magnetic_overlaps(bs.orbital_overlaps)
+    if shown:
+        overlap_text = Text(
+            "  ".join(f"{ov:.5f} ({idx})" for idx, ov in shown), style="bright_white"
+        )
+        summary.add_row("Corr. orbital overlap", overlap_text)
     body.add_row(summary)
 
     # Alternative J formulas.
@@ -442,10 +487,10 @@ def _bs_coupling_panel(bs: BrokenSymmetryCoupling) -> Panel:
     alt.add_column(no_wrap=True)
     alt.add_column(style="italic dim", no_wrap=True)
     if bs.j2_bencini is not None:
-        alt.add_row("J(2)", Text(f"{bs.j2_bencini:+,.2f} cm⁻¹"), "Bencini–Gatteschi")
-    if bs.j3_yamaguchi is not None:
-        alt.add_row("J(3)", Text(f"{bs.j3_yamaguchi:+,.2f} cm⁻¹"), "Yamaguchi")
-    if bs.j2_bencini is not None or bs.j3_yamaguchi is not None:
+        alt.add_row("J(2)", Text(f"{bs.j2_bencini:+} cm⁻¹"), "Bencini–Gatteschi")
+    if bs.j1_noodleman is not None:
+        alt.add_row("J(1)", Text(f"{bs.j1_noodleman:+} cm⁻¹"), "Noodleman")
+    if bs.j2_bencini is not None or bs.j1_noodleman is not None:
         body.add_row(Rule(style="dim"))
         body.add_row(Text("Alternative formulas", style="dim"))
         body.add_row(alt)
@@ -461,9 +506,9 @@ def _nevpt_panel(results: list[NevptResult]) -> Panel:
             body.add_row(Rule(style="dim"))
         label = f"Root {r.root}" + (f", mult {r.multiplicity}" if r.multiplicity is not None else "")
         body.add_row(Text(label, style="bold magenta"))
-        body.add_row(Text(f"  Reference E0  : {r.reference_energy:.8f} Eh"))
-        body.add_row(Text(f"  Correction dE : {r.correction:.8f} Eh"))
-        body.add_row(Text(f"  Total         : {r.total_energy:.8f} Eh", style="bright_white"))
+        body.add_row(Text(f"  Reference E0  : {r.reference_energy} Eh"))
+        body.add_row(Text(f"  Correction dE : {r.correction} Eh"))
+        body.add_row(Text(f"  Total         : {r.total_energy} Eh", style="bright_white"))
     return Panel(body, title="NEVPT2", border_style="magenta", padding=(0, 1))
 
 
@@ -474,9 +519,9 @@ def _state_label(state: McscfState) -> str:
     if state.multiplicity is not None:
         parts.append(f"mult {state.multiplicity}")
     label = ", ".join(parts)
-    extras = [f"E = {state.energy:.8f} Eh"]
+    extras = [f"E = {state.energy} Eh"]
     if state.reference_weight is not None:
-        extras.append(f"W(ref) = {state.reference_weight:.4f}")
+        extras.append(f"W(ref) = {state.reference_weight}")
     return f"{label}: " + ", ".join(extras)
 
 
@@ -493,14 +538,14 @@ def _charge_mult(calc: Calculation) -> Text:
 def _energy_line(value: float | None) -> Text:
     if value is None:
         return _dash()
-    return Text(f"{value:.8f} Eh", style="bright_white")
+    return Text(f"{value} Eh", style="bright_white")
 
 
 def _freq_line(value: float | None) -> Text:
     if value is None:
         return _dash()
     style = "red" if value < 0 else "white"
-    return Text(f"{value:.2f} cm⁻¹", style=style)
+    return Text(f"{value} cm⁻¹", style=style)
 
 
 def _resources(calc: Calculation) -> Text:
@@ -546,7 +591,6 @@ class CctopApp(App):
         Binding("escape", "clear_search", "Clear", show=False),
         Binding("j", "cursor_down", "Down", show=False),
         Binding("k", "cursor_up", "Up", show=False),
-        Binding("g", "cursor_home", "Top", show=False),
         Binding("G", "cursor_end", "Bottom", show=False),
         Binding("slash", "focus_search", "Search"),
         Binding("s", "cycle_sort", "Sort"),
@@ -554,6 +598,7 @@ class CctopApp(App):
         Binding("r", "refresh_view", "Refresh"),
         Binding("y", "copy_details", "Copy all"),
         Binding("e", "copy_energy", "Copy energy"),
+        Binding("g", "copy_gibbs", "Copy Gibbs"),
     ]
 
     sort_key: reactive[str] = reactive("file")
@@ -713,11 +758,6 @@ class CctopApp(App):
     def action_cursor_up(self) -> None:
         self.query_one("#table", DataTable).action_cursor_up()
 
-    def action_cursor_home(self) -> None:
-        table = self.query_one("#table", DataTable)
-        if self._rows:
-            table.move_cursor(row=0)
-
     def action_cursor_end(self) -> None:
         table = self.query_one("#table", DataTable)
         if self._rows:
@@ -745,7 +785,18 @@ class CctopApp(App):
         if calc is None or calc.final_energy is None:
             self.notify("No energy available", severity="warning", timeout=2)
             return
-        value = f"{calc.final_energy:.8f}"
+        value = str(calc.final_energy)
+        if _copy_to_clipboard(value):
+            self.notify(f"Copied: {value} Eh", timeout=2)
+        else:
+            self.notify("Clipboard unavailable", severity="warning", timeout=2)
+
+    def action_copy_gibbs(self) -> None:
+        calc = self._current_calc
+        if calc is None or calc.gibbs_energy is None:
+            self.notify("No Gibbs energy available", severity="warning", timeout=2)
+            return
+        value = str(calc.gibbs_energy)
         if _copy_to_clipboard(value):
             self.notify(f"Copied: {value} Eh", timeout=2)
         else:

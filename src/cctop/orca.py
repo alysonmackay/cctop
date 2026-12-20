@@ -237,6 +237,9 @@ def parse_orca(path: Path) -> Calculation:
     calc.localized_orbitals = _parse_localized_orbitals(lines)
     calc.active_occupations = _parse_active_occupations(lines, calc.localized_orbitals)
     calc.sa_casscf_transitions = _parse_sa_casscf_transitions(lines)
+    if calc.sa_casscf_transitions is None and len(calc.casscf_states) > 1:
+        calc.sa_casscf_transitions = _derive_sa_transitions(calc.casscf_states)
+    calc.nevpt2_transitions = _parse_nevpt2_transitions(lines)
     calc.bs_coupling = _parse_bs_coupling(lines)
     calc.method = _refine_method(calc.method, lines)
 
@@ -540,7 +543,7 @@ def _parse_casscf_states(lines: list[str]) -> list[McscfState]:
         weight = CASSCF_WEIGHT_LINE.match(line)
         if weight:
             current.weights.append(
-                ConfigWeight(weight=float(weight.group(1)), occupation=weight.group(2))
+                ConfigWeight(weight=weight.group(1), occupation=weight.group(2))
             )
             continue
 
@@ -580,7 +583,7 @@ def _parse_mrci_states(lines: list[str]) -> list[McscfState]:
             current = McscfState(
                 root=int(header.group(1)),
                 energy=float(header.group(2)),
-                reference_weight=float(header.group(3)),
+                reference_weight=header.group(3),
                 kind=phase,
             )
             states.append(current)
@@ -592,7 +595,7 @@ def _parse_mrci_states(lines: list[str]) -> list[McscfState]:
         weight = MRCI_WEIGHT_LINE.match(line)
         if weight:
             current.weights.append(
-                ConfigWeight(weight=float(weight.group(1)), occupation=weight.group(2))
+                ConfigWeight(weight=weight.group(1), occupation=weight.group(2))
             )
             continue
 
@@ -886,9 +889,7 @@ def _parse_sa_casscf_transitions(lines: list[str]) -> SaCasscfTransitions | None
         stripped = line.strip()
         if not stripped:
             continue
-        if stripped.startswith(("---", "===")) or stripped.startswith("STATE"):
-            continue
-        if stripped.startswith("DENSITY") or stripped.startswith("Extracting") or stripped.startswith("Trace"):
+        if stripped.startswith(("DENSITY", "Extracting", "Trace", "FINAL SINGLE", "TOTAL RUN")):
             break
         match = SA_TRANSITION_ROW_RE.match(line)
         if match:
@@ -902,11 +903,93 @@ def _parse_sa_casscf_transitions(lines: list[str]) -> SaCasscfTransitions | None
                     de_cm=float(match.group(6)),
                 )
             )
-            continue
-        # Bail once we leave the table.
-        break
 
     return result if result.transitions else None
+
+
+def _parse_nevpt2_transitions(lines: list[str]) -> SaCasscfTransitions | None:
+    """Parse the NEVPT2 TRANSITION ENERGIES table.
+
+    The table has the same layout as the SA-CASSCF one but reports the
+    perturbatively corrected excitation energies. It is immediately followed by
+    a "NEVPT2 CORRECTION TO THE TRANSITION ENERGY" table with identically shaped
+    rows, so scanning is bounded to stop before that section leaks in. If the
+    section appears more than once we keep the last occurrence.
+    """
+    starts = [i for i, line in enumerate(lines) if "NEVPT2 TRANSITION ENERGIES" in line]
+    if not starts:
+        return None
+    start = starts[-1]
+
+    # Bound the scan so the "CORRECTION TO THE TRANSITION ENERGY" rows below the
+    # table (same shape) are not mistaken for transitions.
+    end = len(lines)
+    for i in range(start + 1, len(lines)):
+        if "CORRECTION TO THE TRANSITION" in lines[i]:
+            end = i
+            break
+
+    lowest_match = None
+    rows_start = start
+    for i in range(start + 1, min(start + 30, end)):
+        match = SA_LOWEST_ROOT_RE.search(lines[i])
+        if match:
+            lowest_match = match
+            rows_start = i
+            break
+    if lowest_match is None:
+        return None
+
+    result = SaCasscfTransitions(
+        lowest_root=int(lowest_match.group(1)),
+        lowest_multiplicity=int(lowest_match.group(2)),
+        lowest_energy_eh=float(lowest_match.group(3)),
+    )
+
+    for line in lines[rows_start + 1 : end]:
+        match = SA_TRANSITION_ROW_RE.match(line)
+        if match:
+            result.transitions.append(
+                SaTransition(
+                    state_index=int(match.group(1)),
+                    root=int(match.group(2)),
+                    multiplicity=int(match.group(3)),
+                    de_eh=float(match.group(4)),
+                    de_ev=float(match.group(5)),
+                    de_cm=float(match.group(6)),
+                )
+            )
+
+    return result if result.transitions else None
+
+
+_EH_TO_EV = 27.211386245
+_EH_TO_CM = 219474.6313
+
+
+def _derive_sa_transitions(states: list[McscfState]) -> SaCasscfTransitions | None:
+    if len(states) < 2:
+        return None
+    lowest = min(states, key=lambda s: s.energy)
+    others = [s for s in states if not (s.root == lowest.root and s.block == lowest.block and s.multiplicity == lowest.multiplicity)]
+    if not others:
+        return None
+    result = SaCasscfTransitions(
+        lowest_root=lowest.root,
+        lowest_multiplicity=lowest.multiplicity or 1,
+        lowest_energy_eh=lowest.energy,
+    )
+    for i, state in enumerate(sorted(others, key=lambda s: s.energy), start=1):
+        de_eh = state.energy - lowest.energy
+        result.transitions.append(SaTransition(
+            state_index=i,
+            root=state.root,
+            multiplicity=state.multiplicity or 1,
+            de_eh=de_eh,
+            de_ev=de_eh * _EH_TO_EV,
+            de_cm=de_eh * _EH_TO_CM,
+        ))
+    return result
 
 
 BS_SHS_RE = re.compile(r"^\s*S\(High-Spin\)\s*=\s*(" + FLOAT_RE + r")", re.I)
@@ -920,6 +1003,8 @@ BS_DELTA_RE = re.compile(
     re.I,
 )
 BS_J_RE = re.compile(r"\|\s*J\((\d)\)\s*=\s*(" + FLOAT_RE + r")\s+cm\*\*-1", re.I)
+BS_OVERLAP_HDR_RE = re.compile(r"Orbital\s+Overlap", re.I)
+BS_OVERLAP_ROW_RE = re.compile(r"^\s*(\d+):\s+(" + FLOAT_RE + r")\s*$")
 
 
 def _parse_bs_coupling(lines: list[str]) -> BrokenSymmetryCoupling | None:
@@ -958,6 +1043,18 @@ def _parse_bs_coupling(lines: list[str]) -> BrokenSymmetryCoupling | None:
                 bs.j2_bencini = j_value
             elif m.group(1) == "3":
                 bs.j3_yamaguchi = j_value
+
+    # Corresponding-orbital overlaps are printed just above the BS block; grab
+    # the nearest preceding "Orbital  Overlap" table.
+    hdrs = [i for i in range(start) if BS_OVERLAP_HDR_RE.search(lines[i])]
+    if hdrs:
+        overlaps: list[tuple[int, float]] = []
+        for line in lines[hdrs[-1] + 1 : start]:
+            if (rm := BS_OVERLAP_ROW_RE.match(line)):
+                overlaps.append((int(rm.group(1)), float(rm.group(2))))
+            elif "(*)" in line:
+                break
+        bs.orbital_overlaps = overlaps
 
     # Require at least the J(1) value or HS/BS energies to count as a real block.
     if bs.j1_noodleman is None and bs.energy_high_spin is None:

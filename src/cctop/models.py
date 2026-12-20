@@ -31,7 +31,7 @@ class Warning:
 
 @dataclass(slots=True)
 class ConfigWeight:
-    weight: float
+    weight: str
     occupation: str
 
 
@@ -41,7 +41,7 @@ class McscfState:
     energy: float
     multiplicity: int | None = None
     block: int | None = None
-    reference_weight: float | None = None
+    reference_weight: str | None = None
     weights: list[ConfigWeight] = field(default_factory=list)
     kind: str | None = None  # "reference" (initial) or "final" for MRCI
 
@@ -100,6 +100,10 @@ class BrokenSymmetryCoupling:
     j1_noodleman: float | None = None
     j2_bencini: float | None = None
     j3_yamaguchi: float | None = None
+    # Corresponding-orbital overlaps (index, overlap), in ORCA's printed order.
+    # All ~1.000 for a normal UHF solution; the trailing entries drop below 1
+    # for the non-orthogonal magnetic orbitals of a broken-symmetry solution.
+    orbital_overlaps: list[tuple[int, float]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -138,6 +142,7 @@ class Calculation:
     localized_orbitals: LocalizedOrbitals | None = None
     active_occupations: list[ActiveOccupation] = field(default_factory=list)
     sa_casscf_transitions: SaCasscfTransitions | None = None
+    nevpt2_transitions: SaCasscfTransitions | None = None
     bs_coupling: BrokenSymmetryCoupling | None = None
 
     @property
@@ -158,6 +163,7 @@ class Calculation:
             "localized_orbitals",
             "active_occupations",
             "sa_casscf_transitions",
+            "nevpt2_transitions",
             "bs_coupling",
         ):
             record.pop(key, None)

@@ -356,12 +356,12 @@ class OrcaParserTest(unittest.TestCase):
         self.assertEqual(triplet.multiplicity, 3)
         self.assertAlmostEqual(triplet.energy, -2804.5838615242)
         self.assertEqual(len(triplet.weights), 1)
-        self.assertAlmostEqual(triplet.weights[0].weight, 1.0)
+        self.assertAlmostEqual(float(triplet.weights[0].weight), 1.0)
         self.assertEqual(triplet.weights[0].occupation, "11")
 
         self.assertEqual(singlet.multiplicity, 1)
         self.assertEqual(len(singlet.weights), 3)
-        self.assertAlmostEqual(singlet.weights[1].weight, 0.0059)
+        self.assertAlmostEqual(float(singlet.weights[1].weight), 0.0059)
         self.assertEqual(singlet.weights[1].occupation, "02")
 
     def test_nevpt2_extracts_correction_and_total(self) -> None:
@@ -380,10 +380,10 @@ class OrcaParserTest(unittest.TestCase):
         state = calc.mrci_states[0]
         self.assertEqual(state.root, 0)
         self.assertAlmostEqual(state.energy, -2803.351419334)
-        self.assertAlmostEqual(state.reference_weight or 0.0, 0.8871)
+        self.assertAlmostEqual(float(state.reference_weight or 0.0), 0.8871)
         self.assertEqual(len(state.weights), 4)
         self.assertEqual(state.weights[3].occupation, "h---h 99[21]")
-        self.assertAlmostEqual(state.weights[1].weight, 0.8478)
+        self.assertAlmostEqual(float(state.weights[1].weight), 0.8478)
 
     def test_recognizes_common_dft_functionals(self) -> None:
         template = """
@@ -519,8 +519,8 @@ TOTAL RUN TIME: 0 days 0 hours 1 minutes 0 seconds
         self.assertEqual(kinds, ["reference", "final"])
         ref = calc.mrci_states[0]
         fin = calc.mrci_states[1]
-        self.assertAlmostEqual(ref.reference_weight or 0.0, 1.0)
-        self.assertAlmostEqual(fin.reference_weight or 0.0, 0.8871)
+        self.assertAlmostEqual(float(ref.reference_weight or 0.0), 1.0)
+        self.assertAlmostEqual(float(fin.reference_weight or 0.0), 0.8871)
 
     def test_localized_orbitals_and_active_occupations(self) -> None:
         sample = """
@@ -624,6 +624,58 @@ TOTAL RUN TIME: 0 days 0 hours 1 minutes 0 seconds
         self.assertEqual(t.transitions[0].multiplicity, 3)
         self.assertAlmostEqual(t.transitions[0].de_cm, 1178.1)
         self.assertAlmostEqual(t.transitions[1].de_cm, 2710.4)
+
+    def test_nevpt2_transition_energies(self) -> None:
+        sample = """
+O   R   C   A
+Program Version 6.0.0
+
+INPUT FILE
+! CASSCF SC-NEVPT2 def2-TZVP
+%casscf nel 2 norb 2 mult 3,1 nroots 1,1 end
+* xyz 1 3
+H 0 0 0
+H 0 0 1
+*
+
+-----------------------------
+ NEVPT2 TRANSITION ENERGIES
+------------------------------
+
+LOWEST ROOT (ROOT 0, MULT 1) =  -2809.816370022 Eh -76458.991 eV
+
+STATE ROOT MULT  DE/a.u.     DE/eV    DE/cm**-1
+   1:   0    3   0.009973     0.271   2188.8
+
+--------------------------------------------
+ NEVPT2 CORRECTION TO THE TRANSITION ENERGY
+--------------------------------------------
+STATE  ROOT MULT DE/a.u. DE/eV 	DE/cm**-1
+   1:    0    3   0.004153      0.113    911.6
+
+--------------
+TIMINGS NEVPT2
+--------------
+
+FINAL SINGLE POINT ENERGY     -2809.816370022
+TOTAL RUN TIME: 0 days 0 hours 10 minutes 0 seconds
+****ORCA TERMINATED NORMALLY****
+"""
+        calc = self._parse(sample)
+        t = calc.nevpt2_transitions
+        self.assertIsNotNone(t)
+        assert t is not None
+        self.assertEqual(t.lowest_root, 0)
+        self.assertEqual(t.lowest_multiplicity, 1)
+        self.assertAlmostEqual(t.lowest_energy_eh, -2809.816370022)
+        # Only the transition table is captured, not the correction table below it.
+        self.assertEqual(len(t.transitions), 1)
+        self.assertEqual(t.transitions[0].state_index, 1)
+        self.assertEqual(t.transitions[0].root, 0)
+        self.assertEqual(t.transitions[0].multiplicity, 3)
+        self.assertAlmostEqual(t.transitions[0].de_eh, 0.009973)
+        self.assertAlmostEqual(t.transitions[0].de_ev, 0.271)
+        self.assertAlmostEqual(t.transitions[0].de_cm, 2188.8)
 
     def test_broken_symmetry_coupling(self) -> None:
         sample = """

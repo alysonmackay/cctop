@@ -21,7 +21,9 @@ def scan_directory(root: Path) -> list[Calculation]:
     files = [
         path
         for path in root.rglob("*")
-        if path.is_file() and path.suffix.lower() in OUTPUT_SUFFIXES
+        if path.is_file()
+        and path.suffix.lower() in OUTPUT_SUFFIXES
+        and not path.name.startswith("slurm-")
     ]
     calculations = [parse_file(path) for path in sorted(files)]
     return calculations

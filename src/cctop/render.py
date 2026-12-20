@@ -30,7 +30,7 @@ def format_seconds(seconds: int | None) -> str:
 def format_float(value: float | None, digits: int = 6) -> str:
     if value is None:
         return "--"
-    return f"{value:.{digits}f}"
+    return str(value)
 
 
 def status_line(calculations: list[Calculation]) -> str:
@@ -106,7 +106,7 @@ def _mcscf_sections(calc: Calculation) -> list[str]:
         rows.append("")
         rows.append(header("CASSCF:"))
         if calc.casscf_final_energy is not None:
-            rows.append(f"  Final/averaged energy: {calc.casscf_final_energy:.8f} Eh")
+            rows.append(f"  Final/averaged energy: {calc.casscf_final_energy} Eh")
         rows.extend(_state_lines(calc.casscf_states))
     if calc.mrci_states:
         rows.append("")
@@ -117,9 +117,22 @@ def _mcscf_sections(calc: Calculation) -> list[str]:
         rows.append(header("NEVPT2:"))
         for result in calc.nevpt2_results:
             rows.append(f"  {accent(_nevpt_label(result))}")
-            rows.append(f"    Reference E0  : {result.reference_energy:.8f} Eh")
-            rows.append(f"    Correction dE : {result.correction:.8f} Eh")
-            rows.append(f"    Total (E0+dE) : {result.total_energy:.8f} Eh")
+            rows.append(f"    Reference E0  : {result.reference_energy} Eh")
+            rows.append(f"    Correction dE : {result.correction} Eh")
+            rows.append(f"    Total (E0+dE) : {result.total_energy} Eh")
+    if calc.nevpt2_transitions:
+        t = calc.nevpt2_transitions
+        rows.append("")
+        rows.append(header("NEVPT2 transitions:"))
+        rows.append(
+            f"  Lowest root: root {t.lowest_root}, mult {t.lowest_multiplicity}, "
+            f"E = {t.lowest_energy_eh} Eh"
+        )
+        for tr in t.transitions:
+            rows.append(
+                f"  {accent(f'State {tr.state_index}')}: root {tr.root}, mult {tr.multiplicity}, "
+                f"dE = {tr.de_eh} Eh ({tr.de_ev} eV, {tr.de_cm} cm^-1)"
+            )
     return rows
 
 
@@ -128,7 +141,7 @@ def _state_lines(states: list[McscfState]) -> list[str]:
     for state in states:
         rows.append(f"  {accent(_state_label(state))}")
         for weight in state.weights:
-            rows.append(f"    {weight.weight:7.4f}  {weight.occupation}")
+            rows.append(f"    {weight.weight}  {weight.occupation}")
     return rows
 
 
@@ -139,9 +152,9 @@ def _state_label(state: McscfState) -> str:
     if state.multiplicity is not None:
         parts.append(f"mult {state.multiplicity}")
     label = ", ".join(parts)
-    extras = [f"E = {state.energy:.8f} Eh"]
+    extras = [f"E = {state.energy} Eh"]
     if state.reference_weight is not None:
-        extras.append(f"W(ref) = {state.reference_weight:.4f}")
+        extras.append(f"W(ref) = {state.reference_weight}")
     return f"{label}: " + ", ".join(extras)
 
 
@@ -165,11 +178,11 @@ def _none_dash(value: object | None) -> str:
 
 
 def _energy(value: float | None) -> str:
-    return dim("--") if value is None else f"{value:.8f} Eh"
+    return dim("--") if value is None else f"{value} Eh"
 
 
 def _frequency(value: float | None) -> str:
-    return dim("--") if value is None else f"{value:.2f} cm^-1"
+    return dim("--") if value is None else f"{value} cm^-1"
 
 
 def _charge_mult(calc: Calculation) -> str:
